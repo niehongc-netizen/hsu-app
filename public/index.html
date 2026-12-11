@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HSU Student Hub</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 16px; background: #f3f4f6;}
+    fieldset { border: 1px solid #d1d5db; border-radius: 8px; padding: 20px; margin-bottom: 20px; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1);}
+    legend { font-weight: bold; padding: 0 8px; font-size: 1.1em;}
+    input, button, textarea { width: 100%; padding: 10px; margin: 6px 0; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-family: inherit;}
+    button { background: #2563eb; color: white; border: none; cursor: pointer; font-weight: bold; transition: 0.2s;}
+    button:hover { background: #1d4ed8; }
+    .hidden { display: none !important; }
+    .error { color: #dc2626; font-size: 14px; }
+    .success { color: #16a34a; font-size: 14px; }
+    .item { background: #f9fafb; border: 1px solid #e5e7eb; padding: 12px; margin-bottom: 8px; border-radius: 6px;}
+    .item strong { color: #1f2937; }
+    .badge { background: #fef08a; color: #854d0e; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; font-weight: bold;}
+    h2 { border-bottom: 2px solid #e5e7eb; padding-bottom: 8px; margin-top: 0;}
+    .flex-row { display: flex; gap: 10px; }
+  </style>
+</head>
+<body>
+
+  <!-- 登入與註冊區塊 -->
+  <div id="authSection">
+    <h1 style="text-align: center;">HSU Student Hub</h1>
+
+    <fieldset id="loginBox">
+      <legend>Login</legend>
+      <input id="lEmail" placeholder="Email" type="email">
+      <input id="lPassword" placeholder="Password" type="password">
+      <button onclick="login()">Login</button>
+      <p id="lMsg"></p>
+    </fieldset>
+
+    <fieldset id="registerBox">
+      <legend>Register</legend>
+      <input id="rName" placeholder="Full name">
+      <input id="rEmail" placeholder="Email" type="email">
+      <input id="rPassword" placeholder="Password (min 6)" type="password">
+      <label style="display:block; margin: 10px 0;"><input type="checkbox" id="rIsHsu" style="width:auto"> I am HSU student/staff</label>
+      <div id="hsuFields" class="hidden">
+        <input id="rProgramme" placeholder="Programme (e.g. BA-AHCC)">
+        <input id="rYear" placeholder="Year (e.g. 2025)" type="number">
+        <input id="rStudentId" placeholder="Student ID (e.g. s123456)">
+      </div>
+      <button onclick="register()">Register</button>
+      <p id="rMsg"></p>
+    </fieldset>
+  </div>
+
+  <!-- 登入後的主畫面 (儀表板) -->
+  <div id="dashboard" class="hidden">
+    <h1>Welcome, <span id="userName">User</span>!</h1>
+    <button onclick="logout()" style="width: auto; padding: 8px 16px; background: #ef4444; margin-bottom: 20px;">Logout</button>
+
+    <!-- 評估日曆 -->
+    <fieldset>
+      <legend>Assessment Calendar</legend>
+      <div class="flex-row">
+        <input id="aModule" placeholder="Module (e.g. COM3102)" style="flex:1;">
+        <input id="aTitle" placeholder="Title (e.g. Project Due)" style="flex:2;">
+      </div>
+      <input id="aDate" type="datetime-local">
+      <button onclick="addAssessment()">Add Deadline</button>
+      <div id="assessmentList" style="margin-top: 15px;"></div>
+    </fieldset>
+
+    <!-- 好友推薦 -->
+    <fieldset>
+      <legend>Classmates Recommendation</legend>
+      <div id="recommendList">No recommendations yet.</div>
+    </fieldset>
+  </div>
+
+  <script>
+    // 全局狀態
+    let currentToken = localStorage.getItem('token');
+    let currentUser = null;
+
+    // 檢查是否已登入
+    if (currentToken) {
+      showDashboard();
+    }
+
+    // 勾選 HSU 顯示額外欄位
+    document.getElementById('rIsHsu').addEventListener('change', (e) => {
+      document.getElementById('hsuFields').classList.toggle('hidden', !e.target.checked);
+    });
+
+    // 註冊
+    async function register() {
+      const body = {
+        name: document.getElementById('rName').value,
+        email: document.getElementById('rEmail').value,
+        password: document.getElementById('rPassword').value,
+        isHsu: document.getElementById('rIsHsu').checked,
+        programme: document.getElementById('rProgramme').value,
+        yearOfEntrance: Number(document.getElementById('rYear').value) || null,
+        studentId: document.getElementById('rStudentId').value,
+      };
+      const res = await fetch('/api/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      const msg = document.getElementById('rMsg');
+      msg.textContent = res.ok ? 'Registered! You can login now.' : data.error;
+      msg.className = res.ok ? 'success' : 'error';
+    }
+
+    // 登入
+    async function login() {
+      const res = await fetch('/api/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('lEmail').value,
+          password: document.getElementById('lPassword').value,
+        }),
+      });
+      const data = await res.json();
+      const msg = document.getElementById('lMsg');
+      if (res.ok) {
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('userName', data.name);
+        currentToken = data.token;
+        showDashboard();
+      } else {
+        msg.textContent = data.error;
+        msg.className = 'error';
+      }
+    }
+
+    // 登出
+    function logout() {
+      localStorage.removeItem('token');
+      localStorage.removeItem('userName');
+      currentToken = null;
+      document.getElementById('dashboard').classList.add('hidden');
+      document.getElementById('authSection').classList.remove('hidden');
+    }
+
+    // 顯示儀表板並載入資料
+    async function showDashboard() {
+      document.getElementById('authSection').classList.add('hidden');
+      document.getElementById('dashboard').classList.remove('hidden');
+      document.getElementById('userName').textContent = localStorage.getItem('userName') || 'User';
+      
+      await loadAssessments();
+      await loadRecommendations();
+    }
+
+    // --- 評估日曆 ---
+    async function addAssessment() {
+      const moduleCode = document.getElementById('aModule').value;
+      const title = document.getElementById('aTitle').value;
+      const dueDate = document.getElementById('aDate').value;
+
+      if (!moduleCode || !title || !dueDate) return alert('Please fill all fields');
+
+      const res = await fetch('/api/assessments', {
+        method: 'POST', 
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${currentToken}` },
+        body: JSON.stringify({ moduleCode, title, dueDate }),
+      });
+
+      if (res.ok) {
+        document.getElementById('aModule').value = '';
+        document.getElementById('aTitle').value = '';
+        document.getElementById('aDate').value = '';
+        loadAssessments();
+      } else {
+        alert('Failed to add assessment');
+      }
+    }
+
+    async function loadAssessments() {
+      const res = await fetch('/api/assessments', {
+        headers: { 'Authorization': `Bearer ${currentToken}` }
+      });
+      const data = await res.json();
+      const list = document.getElementById('assessmentList');
+      
+      if (data.length === 0) {
+        list.innerHTML = '<p style="color:#6b7280;">No upcoming deadlines.</p>';
+        return;
+      }
+
+      list.innerHTML = data.map(item => {
+        const date = new Date(item.dueDate).toLocaleString();
+        return `
+          <div class="item">
+            <span class="badge">${item.moduleCode}</span>
+            <strong>${item.title}</strong>
+            <div style="font-size: 0.9em; color: #4b5563; margin-top: 4px;">Due: ${date}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // --- 好友推薦 ---
+    async function loadRecommendations() {
+      const res = await fetch('/api/recommendations', {
+        headers: { 'Authorization': `Bearer ${currentToken}` }
+      });
+      const data = await res.json();
+      const list = document.getElementById('recommendList');
+      
+      if (data.users.length === 0) {
+        list.innerHTML = '<p style="color:#6b7280;">No classmates found (or you didn\'t fill in your programme).</p>';
+        return;
+      }
+
+      list.innerHTML = data.users.map(u => `
+        <div class="item">
+          <strong>${u.name}</strong> 
+          <div style="font-size: 0.9em; color: #4b5563;">Programme: ${u.programme} | Year: ${u.year}</div>
+        </div>
+      `).join('');
+    }
+  </script>
+</body>
+</html>
